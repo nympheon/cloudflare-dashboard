@@ -11,6 +11,15 @@ const productRows = [
     'workers/platform/pricing/',
   ],
   [
+    'observability',
+    'Observability',
+    '账户共享的日志与追踪摄入、存储',
+    'Workers Paid',
+    'Activity',
+    '#2d8594',
+    'observability/pricing/',
+  ],
+  [
     'builds',
     'Builds',
     '构建分钟与持续集成',
@@ -262,7 +271,7 @@ const rows: Row[] = [
   [
     'worker_observability_events',
     'workers',
-    'Workers Logs 事件',
+    'Workers Logs 事件（旧计量）',
     '条',
     'billing_cycle',
     '20000000',
@@ -278,6 +287,26 @@ const rows: Row[] = [
     '10000000',
     '0.05',
     '1000000',
+  ],
+  [
+    'observability_ingestion',
+    'observability',
+    '数据摄入量',
+    'GB',
+    'billing_cycle',
+    '50',
+    '0.25',
+    '1',
+  ],
+  [
+    'observability_storage',
+    'observability',
+    '数据存储计费量',
+    'GB-month',
+    'billing_cycle',
+    '10',
+    '0.10',
+    '1',
   ],
   ['worker_build_minute', 'builds', '构建分钟', '分钟', 'calendar_month', '6000', '0.005', '1'],
   ['d1_rows_read', 'd1', '读取行数', '行', 'billing_cycle', '25000000000', '0.001', '1000000'],
@@ -564,9 +593,9 @@ const rows: Row[] = [
     '次',
     'billing_cycle',
     '10000',
-    undefined,
-    undefined,
-    '不把 namespace_list 管理事件当成计费操作',
+    '0.15',
+    '1000',
+    '使用账单折算后的仓库操作数',
   ],
   ['artifacts_storage', 'artifacts', '仓库存储', 'GB-month', 'billing_cycle', '1'],
   [
@@ -700,6 +729,8 @@ export const metrics: MetricDefinition[] = rows.map(
     if (pricing && id === 'browser_rendering_total_browser_hours') pricing.roundNearest = true;
     if (pricing && id === 'worker_observability_events')
       pricing.effectiveUntil = '2026-12-01T00:00:00Z';
+    if (pricing && productId === 'observability') pricing.effectiveFrom = '2026-12-01T00:00:00Z';
+    if (pricing && id === 'artifacts_operations') pricing.effectiveFrom = '2026-11-19T00:00:00Z';
     return {
       id,
       productId,

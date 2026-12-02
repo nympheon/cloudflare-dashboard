@@ -63,7 +63,7 @@ Workers 请求次数达到额度的 125% 时，详情同时展示实际使用比
 | ---------------- | -------------------------------------------------------------------------- |
 | **用量一眼可见** | 同心刻度盘和额度对照，点选查看读数。超额时继续显示实际比例和超出量。     |
 | **费用有据可查** | 固定订阅费、已报告用量费、未入账费用估算分别展示，标明计价覆盖范围。       |
-| **产品独立查看** | 产品矩阵、额度排行和指标明细，支持 30 个产品、81 项基础指标。             |
+| **产品独立查看** | 产品矩阵、额度排行和指标明细，支持 31 个产品、83 项基础指标。             |
 | **失败保留数据** | 临时失败保留同周期上次成功值与时间；首次无法取数的指标及空产品入口隐藏。 |
 | **按需更新**     | 打开或重载时读取一次，也可手动刷新；内部切页复用快照，并发刷新合并。       |
 | **凭据加密保存** | 账户级与用户级只读 Token 独立验证、替换和清除，AES-GCM 密文保存到 D1。     |
@@ -115,7 +115,7 @@ npm run dev
 | 范围           | 产品与服务                                                                              |
 | -------------- | --------------------------------------------------------------------------------------- |
 | 计算与存储     | Workers、Builds、D1、KV、Durable Objects、R2、Queues、Workflows、Containers、Hyperdrive |
-| 数据与开发服务 | Vectorize、Pipelines、Analytics Engine、Secrets Store、Artifacts、Workers for Platforms |
+| 数据与开发服务 | Observability、Vectorize、Pipelines、Analytics Engine、Secrets Store、Artifacts、Workers for Platforms |
 | AI 与媒体      | Workers AI、AI Gateway、AI Search、Browser Rendering、Images、Stream、Realtime、TURN    |
 | 网络与订阅     | Argo、Cache Reserve、Load Balancing、Spectrum、Zero Trust、域名与订阅                   |
 

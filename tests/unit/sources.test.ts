@@ -119,6 +119,121 @@ describe('billing sources', () => {
     expect(result.worker_standard_request.cost).toBe('0.75');
   });
   it.each([
+    [
+      'Observability Ingestion',
+      'Observability',
+      'Gigabytes',
+      'observability_ingestion',
+      'observability',
+    ],
+    ['Observability Ingestion', 'Observability', 'GB', 'observability_ingestion', 'observability'],
+    [
+      'Observability Storage',
+      'Observability',
+      'GB-months',
+      'observability_storage',
+      'observability',
+    ],
+    [
+      'Observability Storage',
+      'Observability',
+      'Gigabyte month',
+      'observability_storage',
+      'observability',
+    ],
+    [
+      'Artifacts Operations — 10,000 included',
+      'Artifacts',
+      'Count',
+      'artifacts_operations',
+      'artifacts',
+    ],
+    [
+      'Observability Storage Retrieval',
+      'Observability',
+      'Gigabytes',
+      'billing_observability_storage_retrieval',
+      'observability',
+    ],
+    [
+      'Artifacts Operations Adjustment',
+      'Artifacts',
+      'Count',
+      'billing_artifacts_operations_adjustment',
+      'artifacts',
+    ],
+  ])(
+    'keeps the billed %s (%s, %s) on its own meter and product',
+    (name, family, unit, id, productId) => {
+      const result = aggregateBillable(
+        [{ ...row, ServiceName: name, ServiceFamilyName: family, ConsumedUnit: unit }],
+        row.BillingPeriodStart,
+      );
+      expect(Object.keys(result)).toEqual([id]);
+      expect(result[id]).toMatchObject({ usage: '4', cost: '0.1', productId });
+    },
+  );
+  it.each([
+    ['Observability Storage', 'Gigabytes', 'observability'],
+    ['Artifacts Operations — 10,000 included', 'Thousands of operations', 'artifacts'],
+    ['Observability Ingestion', '', 'observability'],
+  ])(
+    'keeps %s with an incompatible or absent consumed unit on an unmatched meter',
+    (name, unit, productId) => {
+      const result = aggregateBillable(
+        [{ ...row, ServiceName: name, ConsumedUnit: unit, PricingUnit: 'Gigabytes' }],
+        row.BillingPeriodStart,
+      );
+      expect(Object.keys(result)).toEqual([expect.stringMatching(/^billing_/)]);
+      expect(Object.values(result)[0]).toMatchObject({ usage: '4', cost: '0.1', unit, productId });
+    },
+  );
+  it('reads Artifacts billable operations from the quantity paired with the pricing unit', () => {
+    const result = aggregateBillable(
+      [
+        {
+          ...row,
+          ServiceName: 'Artifacts Operations — 10,000 included',
+          ServiceFamilyName: 'Artifacts',
+          ConsumedQuantity: '2400',
+          ConsumedUnit: '',
+          PricingQuantity: '24',
+          PricingUnit: 'Count',
+        },
+      ],
+      row.BillingPeriodStart,
+    );
+    expect(result.artifacts_operations).toMatchObject({ usage: '24', unit: 'Count', cost: '0.1' });
+  });
+  it('separates incompatible units from each other and from the priced ingestion meter', () => {
+    const ingestion = {
+      ...row,
+      ServiceName: 'Observability Ingestion',
+      ServiceFamilyName: 'Observability',
+    };
+    const result = aggregateBillable(
+      [
+        { ...ingestion, ConsumedUnit: 'Gigabytes' },
+        { ...ingestion, ConsumedUnit: 'Mb', ConsumedQuantity: '16', BilledCost: '0.4' },
+        { ...ingestion, ConsumedUnit: 'MB', ConsumedQuantity: '2', BilledCost: '0.2' },
+        { ...ingestion, ConsumedUnit: 'Gb', ConsumedQuantity: '24', BilledCost: '0.3' },
+      ],
+      row.BillingPeriodStart,
+    );
+    expect(result.observability_ingestion).toMatchObject({ usage: '4', cost: '0.1' });
+    const unmatched = Object.entries(result)
+      .filter(([id]) => id.startsWith('billing_'))
+      .map(([, value]) => value);
+    expect(unmatched).toHaveLength(3);
+    expect(unmatched).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ unit: 'Mb', usage: '16', cost: '0.4' }),
+        expect.objectContaining({ unit: 'MB', usage: '2', cost: '0.2' }),
+        expect.objectContaining({ unit: 'Gb', usage: '24', cost: '0.3' }),
+      ]),
+    );
+  });
+  it.each([
     ['Regular Twitch Neurons (RTN)', 'Workers AI', 'workers_ai_regular_twitch_neurons'],
     ['Fast Twitch Neurons (FTN)', 'Workers AI', 'workers_ai_fast_twitch_neurons'],
     [

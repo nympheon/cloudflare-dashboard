@@ -26,9 +26,23 @@ export function deriveQuota(usage: string | null, included: string | null): Quot
         : 'unknown',
   };
 }
+export function pricingInEffect(rule: PricingRule, at: string): boolean {
+  const time = Date.parse(at);
+  return (
+    (!rule.effectiveFrom || time >= Date.parse(rule.effectiveFrom)) &&
+    (!rule.effectiveUntil || time < Date.parse(rule.effectiveUntil))
+  );
+}
+function coversObservation(rule: PricingRule, metric: Observation): boolean {
+  const start = metric.rangeStart ?? metric.period.start;
+  return (
+    pricingInEffect(rule, metric.at) &&
+    (!rule.effectiveFrom || (start !== null && Date.parse(start) >= Date.parse(rule.effectiveFrom)))
+  );
+}
 export function meterCost(metric: Observation, rule: PricingRule): string | null {
   if (metric.reportedCost !== undefined) return metric.reportedCost;
-  if (rule.effectiveUntil && new Date(metric.at) >= new Date(rule.effectiveUntil)) return null;
+  if (!coversObservation(rule, metric)) return null;
   if (
     metric.usage === null ||
     metric.estimationBlocked ||
@@ -58,7 +72,7 @@ export function costParts(
     metric.status === 'no_records' &&
     metric.coverage === 'complete' &&
     rule &&
-    (!rule.effectiveUntil || new Date(metric.at) < new Date(rule.effectiveUntil))
+    coversObservation(rule, metric)
   )
     return { reported, estimated: '0', unpriced: false };
   if (metric.reportedCost !== undefined && metric.chargeCoverage === 'complete')

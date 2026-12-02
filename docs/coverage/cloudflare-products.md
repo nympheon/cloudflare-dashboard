@@ -2,14 +2,16 @@
 
 此表由 shared/catalog.ts 的通用代码定义生成，不包含真实账户用量、状态、资源、订阅、Token 或采集时刻。额外计量由使用者的订阅在运行时发现；基础目录不构成完整账单覆盖承诺。
 
-支持 30 个产品、81 项基础指标；页面仅显示已有可靠数据的指标和产品入口。机器可读定义见 [catalog.json](catalog.json)。
+支持 31 个产品、83 项基础指标。页面仅显示已有可靠数据的指标和产品入口。机器可读定义见 [catalog.json](catalog.json)。
 
 | 产品 | 指标 ID / 名称 | 单位 / 周期 | 默认包含额度 | 参考来源 |
 |---|---|---|---|---|
 | workers | worker_standard_request / 请求次数 | 次 / billing_cycle | 10000000 | [官方文档](https://developers.cloudflare.com/workers/platform/pricing/) |
 | workers | worker_standard_cpu_ms / CPU 时间 | ms / billing_cycle | 30000000 | [官方文档](https://developers.cloudflare.com/workers/platform/pricing/) |
-| workers | worker_observability_events / Workers Logs 事件 | 条 / billing_cycle | 20000000 | [官方文档](https://developers.cloudflare.com/workers/platform/pricing/) |
+| workers | worker_observability_events / Workers Logs 事件（旧计量） | 条 / billing_cycle | 20000000（旧价） | [官方文档](https://developers.cloudflare.com/workers/platform/pricing/) |
 | workers | worker_logpush_requests / Logpush 请求 | 次 / billing_cycle | 10000000 | [官方文档](https://developers.cloudflare.com/workers/platform/pricing/) |
+| observability | observability_ingestion / 数据摄入量 | GB / billing_cycle | 50（Paid） | [官方文档](https://developers.cloudflare.com/observability/pricing/) |
+| observability | observability_storage / 数据存储计费量 | GB-month / billing_cycle | 10（Paid） | [官方文档](https://developers.cloudflare.com/observability/pricing/) |
 | builds | worker_build_minute / 构建分钟 | 分钟 / calendar_month | 6000 | [官方文档](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) |
 | d1 | d1_rows_read / 读取行数 | 行 / billing_cycle | 25000000000 | [官方文档](https://developers.cloudflare.com/d1/platform/pricing/) |
 | d1 | d1_rows_written / 写入行数 | 行 / billing_cycle | 50000000 | [官方文档](https://developers.cloudflare.com/d1/platform/pricing/) |

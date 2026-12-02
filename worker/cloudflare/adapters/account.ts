@@ -1,4 +1,6 @@
 import type { MetricDefinition, Observation, Subscription } from '../../../shared/dashboard';
+import { metricById } from '../../../shared/catalog';
+import { pricingInEffect } from '../../billing/calculate';
 import { obj, arr, text, numeric } from '../json';
 import { periodFor, collectionStart } from '../../metrics/periods';
 import { boundedMap, type AnalyticsContext } from './analytics';
@@ -77,6 +79,8 @@ export async function collectAccount(
       );
     },
     async () => {
+      const eventPricing = metricById.worker_observability_events.pricing;
+      if (eventPricing && !pricingInEffect(eventPricing, ctx.now.toISOString())) return;
       if (!ctx.cycle) throw new Error('缺少账期');
       const rangeStart = collectionStart(
         periodFor('billing_cycle', ctx.now, ctx.cycle),

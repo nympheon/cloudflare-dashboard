@@ -6,6 +6,7 @@
 
 - 订阅接口提供套餐、账期和组件；billable-usage/info 提供账期锚点，billable-usage 按行提供已入账量与金额。累计金额不能逐行相加，同一 meter 需要归一去重；受限或 Alpha 接口不能作为通用兜底。
 - Workers 从 sum.requests 和 sum.cpuTimeUs 取数；CPU 将微秒除以 1000 转为 ms。
+- Observability 从 Billable Usage 读取账户级摄入（GB）和存储（GB-month）。Workers Logs、Workers Traces 等产品共享这两项额度。标准事件费率到期后，面板只展示账单中已入账的旧事件数量及金额。账单读取成功但缺少相应记录时隐藏该项。
 - D1 使用 rowsRead/rowsWritten；DO compute、SQL 行计量与旧 KV 后端独立。DO periodic 的 duration 字段本身是 GB-s，不再换算；旧 KV 后端读写字段是 4 KB 单位。
 - DO 请求暂采用 billable-usage：普通 WebSocket 消息与休眠消息位于不同统计来源，原始 Analytics 不应用入站消息 20:1 折算，不能直接将 requests 当成计费请求。
 - DO 账单中的 Storage Rows Read / Written 对应 SQLite 行读写。Workers AI 的 RTN 和 FTN 分别记录账期内的已报告用量及金额，每日神经元用量继续来自 Analytics。
@@ -18,7 +19,7 @@
 
 1. 账单延迟：已入账量、chargeThrough 与最新统计分开；只估算尚未入账的增量，不重复计价。Workers Standard 与含 Requests 的名称归入同一指标；未知账单名称暂停相关产品的估算，产品也未知时暂停全部用量估算。统计空记录不能盖过非空账单用量。
 2. 保留期：Images 分发等来源可能不足以覆盖完整长账期；不能将部分窗口当作完整周期。有可靠局部用量时保留覆盖说明，没有可用数据时隐藏。
-3. Artifacts：管理事件不能直接当作收费操作。Pipelines 摄入字节不能直接当作 SQL 转换量；Email 事件数尚未排除入站、拒收及免费收件地址。这些指标采用账单来源，否则隐藏，空数组也不能证明计费用量为零。
+3. Artifacts 从 2026-11-19 开始对仓库操作收费。Workers Paid 每月包含 10,000 次，超出部分每 1,000 次收取 0.15 美元。账单已对内容读取和令牌操作按各自比例折算，面板采用账单操作数。Pipelines SQL 转换和 Email 发送也采用账单来源。缺少可靠计费用量时隐藏该项。
 4. Logpush：配置权限与统计权限不同，通用投递字节不能代替 Workers Trace Events 的计费请求数。
 5. Builds：空 limits 对象不能当作零，自然月额度与订阅账期分开。
 6. 存储：容量峰值不能直接换成 GB-month。R2 Standard 完整周期的峰值明确为零时可推导零存储计量；正峰值但换算不可靠时采用账单。IA 有最短 30 天存储时长费用，容量为零也不能据此推导零计费量。
@@ -29,12 +30,13 @@
 11. 价格到期：已知规则到期后停止沿用旧价格，标记未计价，等待更新。
 12. 取整：DO 请求及 GB-s 超额按每百万向上取整；R2 操作按每百万、存储按 GB-month、取回按 GB 向上取整。Browser Run 对账期累计小时四舍五入，再扣除包含额度，不逐次或逐日取整。
 13. 共享额度：Pipelines 两类 Sink 共用 50 GB；Realtime SFU、TURN、WebSocket adapter 共用 1,000 GB。未取得完整共享用量时，不把整份额度分别分配给每个子指标。
+14. Observability 标准 Paid 每账期分别包含 50 GB 摄入和 10 GB-month 存储。超额摄入每 GB 收取 0.25 美元，超额存储每 GB-month 收取 0.10 美元。标准价格从 2026-12-01 起适用，当天已有的存储从当日开始计量。既有 Enterprise 客户按合同续约时间切换。Log Explorer（Legacy）单独计费。
 
 no_records、not_enabled、error 和 partial 含义不同。缺少权限、网络失败或来源不足不等于未开通，更不等于零费用。首次无可靠数据的指标和空产品入口隐藏；临时失败保留同周期上次成功数据及时间，部分账单数据仍保留其覆盖标识。计费映射失效时清除旧估算，避免后续网络失败将它重新显示。已确认来源的空记录可以显示为 no_records，未核实计费映射的空记录仍为 partial。隐藏指标不等于已覆盖全部费用，总额继续保留覆盖提示。
 
 ## 官方参考
 
-- [Workers](https://developers.cloudflare.com/workers/platform/pricing/)
+- [Workers](https://developers.cloudflare.com/workers/platform/pricing/)、[Observability](https://developers.cloudflare.com/observability/pricing/)
 - [D1](https://developers.cloudflare.com/d1/platform/pricing/)、[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)、[R2](https://developers.cloudflare.com/r2/pricing/)
 - [Containers](https://developers.cloudflare.com/containers/platform/pricing/)、[Workflows](https://developers.cloudflare.com/workflows/reference/pricing/)、[Queues](https://developers.cloudflare.com/queues/platform/pricing/)
 - [Images](https://developers.cloudflare.com/images/pricing/)、[Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/)、[Builds](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)
@@ -42,4 +44,4 @@ no_records、not_enabled、error 和 partial 含义不同。缺少权限、网�
 - [DO 统计口径](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/)、[Browser Run](https://developers.cloudflare.com/browser-run/pricing/)
 - [Artifacts](https://developers.cloudflare.com/artifacts/platform/pricing/)、[Pipelines](https://developers.cloudflare.com/pipelines/pricing/)、[Email Service](https://developers.cloudflare.com/email-service/platform/pricing/)、[Realtime](https://developers.cloudflare.com/realtime/sfu/platform/pricing/)
 
-以上是实现参考链接，不代表对任意账户的当前价格或 API 可用性作出保证。版本中的价格核查日期见代码目录，上线前应重新核查。
+2026-12-02 核对了 Observability 两项标准 Paid 费率和 Artifacts 仓库操作费率。目录基准核查日期及逐项更新日期见 [机器可读目录](catalog.json)。

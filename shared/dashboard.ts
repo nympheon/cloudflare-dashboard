@@ -18,6 +18,7 @@ export interface PricingRule {
   hardLimit?: boolean;
   sharedWith?: string;
   note?: string;
+  effectiveFrom?: string;
   effectiveUntil?: string;
 }
 export interface Product {

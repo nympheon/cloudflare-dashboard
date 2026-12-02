@@ -32,7 +32,10 @@ const aliases: Array<[RegExp, string]> = [
   [/KV.*List/i, 'worker_kv_lists'],
   [/KV.*Stor/i, 'worker_kv_storage'],
   [/Build.*Minute/i, 'worker_build_minute'],
+  [/^Observability Ingestion$/i, 'observability_ingestion'],
+  [/^Observability Storage$/i, 'observability_storage'],
   [/Observability.*Event|Workers Logs/i, 'worker_observability_events'],
+  [/^Artifacts Operations(?:\s*[—–-]\s*[\d,]+ included)?$/i, 'artifacts_operations'],
   [/Queue.*Operation/i, 'queues_standard_operations'],
   [/Image.*Unique.*Transform/i, 'image_unique_transformations'],
   [/Image.*Deliver/i, 'image_delivered_per_hundred_thousand'],
@@ -44,6 +47,14 @@ const aliases: Array<[RegExp, string]> = [
 ];
 export function billableMetricId(name: string): string | null {
   return aliases.find(([r]) => r.test(name))?.[1] ?? null;
+}
+const billingUsageMeters: Record<string, { productId: string; unit: RegExp }> = {
+  observability_ingestion: { productId: 'observability', unit: /^gigabytes?$/i },
+  observability_storage: { productId: 'observability', unit: /^gigabyte[- ]months?$/i },
+  artifacts_operations: { productId: 'artifacts', unit: /^counts?$/i },
+};
+export function isBillingUsageMetric(id: string): boolean {
+  return Object.hasOwn(billingUsageMeters, id);
 }
 export interface BillableAggregate {
   usage: string;
@@ -71,6 +82,7 @@ const billingProducts: Record<string, string> = {
   images: 'images',
   stream: 'stream',
   pipelines: 'pipelines',
+  observability: 'observability',
   artifacts: 'artifacts',
   'email service': 'email',
   realtime: 'realtime',
@@ -96,23 +108,40 @@ export function aggregateBillable(
     if (seen.has(signature)) continue;
     seen.add(signature);
     const name = text(r.ServiceName);
-    const id =
-      billableMetricId(name) ??
+    const alias = billableMetricId(name);
+    const meter = alias ? billingUsageMeters[alias] : undefined;
+    const pricingUnit = text(r.PricingUnit).trim();
+    let unit = text(r.ConsumedUnit).trim();
+    let usage = numeric(r.ConsumedQuantity);
+    // Some billing rows provide a unit only for PricingQuantity. Keep the quantity/unit pair intact.
+    if (meter && !unit && pricingUnit) {
+      const pricedUsage = numeric(r.PricingQuantity);
+      if (pricedUsage !== null) {
+        unit = pricingUnit;
+        usage = pricedUsage;
+      }
+    }
+    let id =
+      alias ??
       `billing_${name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .slice(0, 120)}`;
-    const usage = numeric(r.ConsumedQuantity),
-      cost = numeric(r.BilledCost);
+    // Expand the case-sensitive GB symbol before comparing full unit names (Gb is gigabits).
+    if (meter && !meter.unit.test(unit.replace(/^GB\b/, 'Gigabyte'))) {
+      id = `billing_${id}__unit_${encodeURIComponent(unit)}`;
+    }
+    const cost = numeric(r.BilledCost);
     if (usage === null || cost === null) continue;
     const old = out[id];
     const family = text(r.ServiceFamilyName).trim().toLowerCase();
-    const productId = id.startsWith('workers_ai_') ? 'workers-ai' : billingProducts[family];
+    const productId =
+      meter?.productId ?? (id.startsWith('workers_ai_') ? 'workers-ai' : billingProducts[family]);
     out[id] = {
       usage: new Decimal(old?.usage ?? 0).plus(usage).toString(),
       cost: new Decimal(old?.cost ?? 0).plus(cost).toString(),
       through: latestChargeEnd(text(r.ChargePeriodEnd), old?.through),
-      unit: text(r.ConsumedUnit) || text(r.PricingUnit),
+      unit: meter ? unit : unit || pricingUnit,
       name,
       currency: text(r.BillingCurrency),
       productId: old && old.productId !== productId ? undefined : productId,

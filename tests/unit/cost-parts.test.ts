@@ -47,4 +47,16 @@ describe('lagging billing amounts', () => {
     expect(costParts({ ...base, coverage: 'partial' }, rule).unpriced).toBe(true);
     expect(costParts(base, undefined).unpriced).toBe(true);
   });
+  it('only applies a new rate to observations entirely inside its effective window', () => {
+    const effectiveFrom = '2026-10-20T00:00:00Z';
+    const newRule = { ...rule, effectiveFrom };
+    expect(costParts(base, newRule)).toEqual({ reported: '0', estimated: '0', unpriced: true });
+    expect(costParts({ ...base, rangeStart: effectiveFrom }, newRule).estimated).toBe('0.75');
+    expect(costParts({ ...base, usage: null, status: 'no_records' }, newRule).unpriced).toBe(true);
+    expect(costParts({ ...base, reportedCost: '1', chargeCoverage: 'complete' }, newRule)).toEqual({
+      reported: '1',
+      estimated: '0',
+      unpriced: false,
+    });
+  });
 });

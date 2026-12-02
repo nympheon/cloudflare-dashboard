@@ -1,4 +1,5 @@
 import {
+  Activity,
   Code2,
   Hammer,
   Database,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import type { Product } from '../../../shared/dashboard';
 const icons: Record<string, LucideIcon> = {
+  Activity,
   Code2,
   Hammer,
   Database,

@@ -7,7 +7,11 @@ import type {
 } from '../shared/dashboard';
 import { Repository, RevisionConflict } from './storage/repository';
 import { clientsFor } from './settings/service';
-import { normalizeSubscriptions, aggregateBillable } from './cloudflare/adapters/billing';
+import {
+  normalizeSubscriptions,
+  aggregateBillable,
+  isBillingUsageMetric,
+} from './cloudflare/adapters/billing';
 import { resolveDefinitions } from './cloudflare/discovery';
 import { collectDataset, datasets, boundedMap } from './cloudflare/adapters/analytics';
 import { collectAccount } from './cloudflare/adapters/account';
@@ -81,7 +85,7 @@ async function performRefresh(
       new Date(s.end) > now,
   );
   const cycle = active?.start && active.end ? { start: active.start, end: active.end } : undefined;
-  const definitions = resolveDefinitions(subscriptions),
+  const definitions = resolveDefinitions(subscriptions, at),
     context = {
       accountId: settings.account.id,
       clients,
@@ -90,6 +94,7 @@ async function performRefresh(
       paidSince: active?.effectiveAt ?? undefined,
     };
   const observations: Record<string, Observation> = {};
+  let billingError: string | undefined;
   const billablePromise = (async () => {
     if (!cycle) {
       warnings.push('未取得可靠的当前订阅账期，账期相关用量暂不计算');
@@ -102,7 +107,8 @@ async function performRefresh(
       if (!Array.isArray(r)) throw new Error('账单来源响应不完整');
       return aggregateBillable(r, periodFor('billing_cycle', now, cycle).start!);
     } catch (e) {
-      warnings.push(e instanceof Error ? e.message : '账单来源读取失败');
+      billingError = e instanceof Error ? e.message : '账单来源读取失败';
+      warnings.push(billingError);
       return {};
     }
   })();
@@ -113,6 +119,20 @@ async function performRefresh(
   ]);
   for (const results of analytics) Object.assign(observations, results);
   Object.assign(observations, account);
+  const billingPeriod = periodFor('billing_cycle', now, cycle);
+  for (const { id } of definitions) {
+    if (!isBillingUsageMetric(id) || billing[id]) continue;
+    observations[id] = {
+      usage: null,
+      status: billingError ? 'error' : 'partial',
+      coverage: 'unverified',
+      period: billingPeriod,
+      at,
+      source: 'REST · billable-usage',
+      message:
+        billingError ?? (cycle ? '当前账期尚无此计量的账单记录' : '未取得可靠的当前订阅账期'),
+    };
+  }
   const unmatched = Object.entries(billing).filter(([id]) => id.startsWith('billing_'));
   const blockedProducts = new Set(unmatched.map(([, value]) => value.productId));
   const todayStart = Date.parse(periodFor('day', now).start!);
@@ -128,7 +148,7 @@ async function performRefresh(
         id,
         productId: value.productId ?? 'subscriptions',
         label: value.name,
-        unit: value.unit || 'Count',
+        unit: value.unit || '待核实',
         period: 'billing_cycle',
         source: 'https://developers.cloudflare.com/api/resources/billing/',
       });
@@ -239,7 +259,7 @@ async function performRefresh(
       ? at
       : (previous?.succeededAt ?? null),
     account: settings.account,
-    billingPeriod: periodFor('billing_cycle', now, cycle),
+    billingPeriod,
     subscriptions,
     metrics: views,
     costs: {

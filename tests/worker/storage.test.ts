@@ -103,6 +103,199 @@ describe('encrypted settings and revision gates in D1', () => {
       }
     },
   );
+  it('merges Artifacts and Observability bills across the December pricing change', async () => {
+    vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+    const repo = new Repository(env.DB);
+    await saveCredential(repo, 'user', fixtureToken, env.TOKEN_ENCRYPTION_KEY, transport);
+    const cycleStart = '2026-11-20T00:00:00Z';
+    const cycleEnd = '2026-12-20T00:00:00Z';
+    const cutover = '2026-12-01T00:00:00Z';
+    const today = '2026-12-02T00:00:00Z';
+    let liveLogRequests = 0;
+    const charges = [
+      [
+        'Artifacts Operations — 10,000 included',
+        'Artifacts',
+        'Count',
+        '12000',
+        '0.3',
+        cutover,
+        today,
+      ],
+      ['Observability Ingestion', 'Observability', 'Gigabytes', '51', '0.25', cutover, today],
+      ['Observability Storage', 'Observability', 'GB-months', '14', '0.4', cutover, today],
+      ['Workers Observability Events', 'Workers', 'Count', '21000000', '0.6', cycleStart, cutover],
+    ].map(
+      ([
+        ServiceName,
+        ServiceFamilyName,
+        ConsumedUnit,
+        ConsumedQuantity,
+        BilledCost,
+        ChargePeriodStart,
+        ChargePeriodEnd,
+      ]) => ({
+        BillingPeriodStart: cycleStart,
+        BillingCurrency: 'USD',
+        ServiceName,
+        ServiceFamilyName,
+        ConsumedUnit,
+        ConsumedQuantity,
+        BilledCost,
+        ChargePeriodStart,
+        ChargePeriodEnd,
+      }),
+    );
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.includes('/graphql')) {
+        const query = JSON.parse(String(init?.body)).query as string;
+        const name = query.match(/(\w+)\(limit:/)?.[1] ?? '';
+        const records =
+          name === 'workersInvocationsAdaptive'
+            ? [{ sum: { requests: '12500000', cpuTimeUs: '0' } }]
+            : [];
+        return Response.json({ data: { viewer: { accounts: [{ [name]: records }] } } });
+      }
+      let result: unknown = [];
+      const nextCycle = Date.now() >= Date.parse(cycleEnd);
+      if (path.includes('/subscriptions'))
+        result = [
+          {
+            id: 'monthly',
+            rate_plan: { id: 'workers_paid', public_name: 'Workers Paid' },
+            price: 5,
+            currency: 'USD',
+            frequency: 'monthly',
+            state: 'Paid',
+            current_period_start: nextCycle ? cycleEnd : cycleStart,
+            current_period_end: nextCycle ? '2027-01-20T00:00:00Z' : cycleEnd,
+          },
+        ];
+      if (path.includes('/billable-usage') && !nextCycle && Date.now() >= Date.parse(today))
+        result = charges;
+      if (path.includes('/workers/observability/usage')) {
+        liveLogRequests++;
+        result = { events: Date.now() < Date.parse(cutover) ? '21000000' : '40000000' };
+      }
+      return Response.json({ success: true, result, result_info: { total_pages: 1 } });
+    });
+    try {
+      const before = await refreshDashboard('manual', env);
+      expect(before.metrics.worker_observability_events.current).toMatchObject({
+        usage: '21000000',
+        status: 'ok',
+      });
+      expect(liveLogRequests).toBe(1);
+      vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+      const next = await refreshDashboard('manual', env);
+      expect(next.metrics.artifacts_operations).toMatchObject({
+        definition: { productId: 'artifacts', included: '10000' },
+        current: { usage: '12000', reportedCost: '0.3' },
+      });
+      expect(next.metrics.observability_ingestion).toMatchObject({
+        definition: { productId: 'observability' },
+        current: { usage: '51', reportedCost: '0.25' },
+      });
+      expect(next.metrics.observability_storage).toMatchObject({
+        definition: { productId: 'observability' },
+        current: { usage: '14', reportedCost: '0.4' },
+      });
+      expect(next.metrics.worker_observability_events.current).toMatchObject({
+        usage: '21000000',
+        reportedCost: '0.6',
+      });
+      expect(liveLogRequests).toBe(1);
+      expect(next.metrics.worker_observability_events.definition.included).toBeUndefined();
+      expect(next.metrics.worker_observability_events.definition.pricing).toBeUndefined();
+      expect(next.costs).toMatchObject({ reported: '1.55', estimated: '0.75' });
+      expect(next.warnings.some((item) => item.includes('部分账单项目尚未匹配'))).toBe(false);
+      vi.setSystemTime(new Date('2026-12-21T12:00:00Z'));
+      const following = await refreshDashboard('manual', env);
+      expect(following.metrics.worker_observability_events.capability.visibility).toBe('excluded');
+      expect(liveLogRequests).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('keeps bill-only readings on a failed refresh until a successful empty response or a new cycle', async () => {
+    const firstRead = '2026-12-02T12:00:00.000Z';
+    vi.setSystemTime(new Date(firstRead));
+    const repo = new Repository(env.DB);
+    await saveCredential(repo, 'user', fixtureToken, env.TOKEN_ENCRYPTION_KEY, transport);
+    const cycleStart = '2026-12-01T00:00:00Z';
+    const subscription = {
+      rate_plan: { id: 'workers_paid' },
+      current_period_start: cycleStart,
+      current_period_end: '2027-01-01T00:00:00Z',
+    };
+    const charges = [
+      ['Observability Ingestion', 'Observability', 'GB', '55', '1.25'],
+      ['Observability Storage', 'Observability', 'GB-months', '12', '0.20'],
+      ['Artifacts Operations', 'Artifacts', 'Count', '11000', '0.15'],
+      ['Future Meter', 'Unknown', '', '1', '0.05'],
+    ].map(([ServiceName, ServiceFamilyName, ConsumedUnit, ConsumedQuantity, BilledCost]) => ({
+      ServiceName,
+      ServiceFamilyName,
+      ConsumedUnit,
+      ConsumedQuantity,
+      BilledCost,
+      BillingCurrency: 'USD',
+      BillingPeriodStart: cycleStart,
+      ChargePeriodEnd: firstRead,
+    }));
+    let billingResponse: 'rows' | 'failure' | 'empty' = 'rows';
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/graphql'))
+        return Response.json({
+          data: { viewer: { accounts: [{ artifactsEventsAdaptiveGroups: [] }] } },
+        });
+      if (path.includes('/subscriptions')) return Response.json({ result: [subscription] });
+      if (path.includes('/billable-usage')) {
+        if (billingResponse === 'failure') return new Response(null, { status: 503 });
+        return Response.json({ result: billingResponse === 'rows' ? charges : [] });
+      }
+      return Response.json({ result: [] });
+    });
+    const ids = ['observability_ingestion', 'observability_storage', 'artifacts_operations'];
+    try {
+      const first = await refreshDashboard('manual', env);
+      expect(first.costs.reported).toBe('1.65');
+      expect(first.metrics.billing_future_meter).toMatchObject({
+        definition: { unit: '待核实' },
+        current: { usage: '1' },
+      });
+      vi.setSystemTime(new Date('2026-12-02T13:00:00Z'));
+      billingResponse = 'failure';
+      const failed = await refreshDashboard('manual', env);
+      for (const id of ids) {
+        expect(failed.metrics[id].current).toMatchObject({ status: 'error', usage: null });
+        expect(failed.metrics[id].capability.visibility).toBe('visible');
+        expect(failed.metrics[id].lastSuccess).toEqual(first.metrics[id].current);
+      }
+      expect(failed.metrics.billing_future_meter).toBeUndefined();
+      expect(failed.costs.reported).toBe('0');
+      billingResponse = 'empty';
+      const empty = await refreshDashboard('manual', env);
+      for (const id of ids) {
+        expect(empty.metrics[id].current).toMatchObject({ status: 'partial', usage: null });
+        expect(empty.metrics[id].lastSuccess).toBeNull();
+        expect(empty.metrics[id].capability.visibility).toBe('excluded');
+      }
+      billingResponse = 'rows';
+      await refreshDashboard('manual', env);
+      vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+      const unavailable = await refreshDashboard('manual', env);
+      for (const id of ids) {
+        expect(unavailable.metrics[id].current.period.start).toBeNull();
+        expect(unavailable.metrics[id].lastSuccess).toBeNull();
+        expect(unavailable.metrics[id].capability.visibility).toBe('excluded');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('saves two tokens independently and never returns plaintext', async () => {
     const repo = new Repository(env.DB);
     await saveCredential(repo, 'account', fixtureToken, env.TOKEN_ENCRYPTION_KEY, transport);

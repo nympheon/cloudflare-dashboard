@@ -1,6 +1,7 @@
 // Fixture identities, billing dates and quantities are synthetic.
 import { describe, expect, it } from 'vitest';
 import { products, metrics } from '../../shared/catalog';
+import { visibleProducts } from '../../shared/visibility';
 import { periodFor, collectionStart } from '../../worker/metrics/periods';
 import { deriveQuota, meterCost, tieredCost } from '../../worker/billing/calculate';
 import { mergeMetric } from '../../worker/metrics/state';
@@ -30,6 +31,29 @@ describe('catalogue', () => {
       expect(m.source).toMatch(/^https:/);
     }
     expect(metrics.length).toBeGreaterThan(60);
+  });
+  it('shows one account-level Observability product only when a meter has billing data', () => {
+    const meters = metrics.filter((m) => m.productId === 'observability');
+    expect(meters.map(({ id, unit, period }) => [id, unit, period])).toEqual([
+      ['observability_ingestion', 'GB', 'billing_cycle'],
+      ['observability_storage', 'GB-month', 'billing_cycle'],
+    ]);
+    const views = Object.fromEntries(
+      meters.map((d) => [
+        d.id,
+        mergeMetric(d, undefined, {
+          ...observation(null, 'partial'),
+          coverage: 'unverified',
+        }),
+      ]),
+    );
+    expect(visibleProducts(products, views)).toEqual([]);
+    views.observability_storage = mergeMetric(meters[1], undefined, {
+      ...observation('12', 'partial'),
+      coverage: 'partial',
+      reportedCost: '0.20',
+    });
+    expect(visibleProducts(products, views).map((p) => p.id)).toEqual(['observability']);
   });
 });
 describe('quota and precise billing', () => {

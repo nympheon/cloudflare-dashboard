@@ -39,6 +39,25 @@ describe('published billing increments', () => {
     expect(meterCost({ ...observation, usage: '11.1', coverage: 'partial' }, rule)).toBeNull();
     expect(meterCost({ ...observation, usage: '11.1', reportedCost: '0.016' }, rule)).toBe('0.016');
   });
+  it.each([
+    ['observability_ingestion', '50', '0'],
+    ['observability_ingestion', '75', '6.25'],
+    ['observability_storage', '10', '0'],
+    ['observability_storage', '17.5', '0.75'],
+    ['artifacts_operations', '10000', '0'],
+    ['artifacts_operations', '12000', '0.3'],
+  ])('prices eligible %s usage of %s at $%s', (id, usage, expected) => {
+    const rule = metricById[id]?.pricing;
+    expect(rule).toBeDefined();
+    const current = {
+      ...observation,
+      at: '2026-12-02T08:00:00Z',
+      period: { ...observation.period, start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
+      usage,
+    };
+    expect(meterCost(current, rule!)).toBe(expected);
+    expect(meterCost({ ...observation, usage }, rule!)).toBeNull();
+  });
 });
 
 describe('R2 billable operation coverage', () => {

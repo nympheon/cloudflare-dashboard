@@ -1,5 +1,6 @@
 import { metrics } from '../../shared/catalog';
 import type { MetricDefinition, Subscription } from '../../shared/dashboard';
+import { pricingInEffect } from '../billing/calculate';
 export const componentAliases: Record<string, string> = {
   worker_durable_objects_srs_stored_data: 'worker_durable_objects_sql_storage',
   worker_durable_objects_srs_storage_reads: 'worker_durable_objects_sql_rows_read',
@@ -14,8 +15,15 @@ export const componentAliases: Record<string, string> = {
   worker_unbound_duration: 'worker_standard_cpu_ms',
   worker_bundled_request: 'worker_standard_request',
 };
-export function resolveDefinitions(subscriptions: Subscription[]): MetricDefinition[] {
-  const defs = [...metrics],
+export function resolveDefinitions(
+  subscriptions: Subscription[],
+  at = new Date().toISOString(),
+): MetricDefinition[] {
+  const defs = metrics.map((d) =>
+      d.pricing && !pricingInEffect(d.pricing, at)
+        ? { ...d, included: undefined, pricing: undefined }
+        : d,
+    ),
     ids = new Set(defs.map((x) => x.id));
   for (const sub of subscriptions)
     for (const c of sub.components) {

@@ -1,8 +1,13 @@
 {
   "kind": "static-code-catalog",
   "priceRulesCheckedAt": "2026-10-23",
-  "productCount": 30,
-  "metricCount": 81,
+  "priceRuleChecksByMetric": {
+    "observability_ingestion": "2026-12-02",
+    "observability_storage": "2026-12-02",
+    "artifacts_operations": "2026-12-02"
+  },
+  "productCount": 31,
+  "metricCount": 83,
   "rows": [
     {
       "id": "worker_standard_request",
@@ -37,7 +42,7 @@
     {
       "id": "worker_observability_events",
       "productId": "workers",
-      "label": "Workers Logs 事件",
+      "label": "Workers Logs 事件（旧计量）",
       "unit": "条",
       "period": "billing_cycle",
       "included": "20000000",
@@ -64,6 +69,38 @@
       },
       "hardLimit": false,
       "source": "https://developers.cloudflare.com/workers/platform/pricing/"
+    },
+    {
+      "id": "observability_ingestion",
+      "productId": "observability",
+      "label": "数据摄入量",
+      "unit": "GB",
+      "period": "billing_cycle",
+      "included": "50",
+      "pricing": {
+        "included": "50",
+        "rate": "0.25",
+        "per": "1",
+        "effectiveFrom": "2026-12-01T00:00:00Z"
+      },
+      "hardLimit": false,
+      "source": "https://developers.cloudflare.com/observability/pricing/"
+    },
+    {
+      "id": "observability_storage",
+      "productId": "observability",
+      "label": "数据存储计费量",
+      "unit": "GB-month",
+      "period": "billing_cycle",
+      "included": "10",
+      "pricing": {
+        "included": "10",
+        "rate": "0.10",
+        "per": "1",
+        "effectiveFrom": "2026-12-01T00:00:00Z"
+      },
+      "hardLimit": false,
+      "source": "https://developers.cloudflare.com/observability/pricing/"
     },
     {
       "id": "worker_build_minute",
@@ -749,6 +786,12 @@
       "unit": "次",
       "period": "billing_cycle",
       "included": "10000",
+      "pricing": {
+        "included": "10000",
+        "rate": "0.15",
+        "per": "1000",
+        "effectiveFrom": "2026-11-19T00:00:00Z"
+      },
       "hardLimit": false,
       "source": "https://developers.cloudflare.com/artifacts/platform/pricing/"
     },
